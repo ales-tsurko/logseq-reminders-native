@@ -3,6 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "LogseqRemindersAgent",
+    // Deployment target. Only macOS 27.2.1 has been tested so far.
     platforms: [.macOS(.v14)],
     products: [
         .executable(name: "LogseqRemindersAgent", targets: ["LogseqRemindersAgent"])

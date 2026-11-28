@@ -1,46 +1,46 @@
 # Logseq Reminders
 
-Native macOS reminders for Logseq DB graphs. A background agent watches `scheduled` and `deadline` blocks and posts macOS notifications with **Mark Done** and **Open in Logseq** actions. A Logseq plugin is the dashboard: status, upcoming and missed lists, settings, and a test button.
+Native macOS reminders for Logseq DB graphs. A background agent watches
+`scheduled` and `deadline` blocks and posts macOS notifications with **Mark
+Done** and **Open in Logseq** actions. A Logseq plugin is the dashboard: status,
+upcoming and missed lists, settings, and a test button.
 
-> **Status:** v0.1.0, macOS 14+, Logseq 2.x DB graphs, one graph at a time.
-> This is a local-first personal tool. It is not affiliated with Logseq.
+> **Status:** v0.1.0. Minimum deployment target macOS 14; tested on macOS 27.2.1. Logseq 2.x DB graphs, one graph at a time.
 
 ## What it does
 
-- **Exact-time notifications** for `scheduled` and `deadline`, one notification per date. No 15/5/0 pre-alert chain.
-- **Mark Done** right in the notification. The block's status is written back to Logseq, including plain non-task blocks.
+- **Exact-time notifications** for `scheduled` and `deadline`, one notification
+  per date.
+- **Mark Done** right in the notification. The block's status is written back to
+  Logseq, including plain non-task blocks.
 - **Open in Logseq** from the notification or the dashboard.
-- **Catch-up after sleep or a break**: on launch or wake, the agent checks the last 24 hours, shows up to three recent misses, and groups the rest into a summary. The full missed list lives in the plugin.
-- **Recurring blocks** keep working: marking Done lets Logseq advance the next occurrence, then the agent refreshes.
-- **Survives restarts**: notifications use macOS `UNCalendarNotificationTrigger`, so they fire even when the agent is not running. The agent catches up on launch.
-- **Works while Logseq is closed**: the agent talks to the `logseq` CLI, not the UI.
+- **Catch-up after sleep or a break**: on launch or wake, the agent checks the
+  last 24 hours, shows up to three recent misses, and groups the rest into a
+  summary. The full missed list lives in the plugin.
+- **Recurring blocks** keep working: marking Done lets Logseq advance the next
+  occurrence, then the agent refreshes.
+- **Survives restarts**: notifications use macOS
+  `UNCalendarNotificationTrigger`, so they fire even when the agent is not
+  running. The agent catches up on launch.
+- **Works while Logseq is closed**: the agent talks to the `logseq` CLI, not the
+  UI.
 
-## Architecture
-
-```
-Logseq DB graph
-      │
-      │  logseq CLI (query / upsert)
-      ▼
-Logseq Reminders.app  ──  UNUserNotificationCenter  ──  macOS banners
-      │  local HTTP API 127.0.0.1:47823
-      ▼
-Logseq plugin (dashboard)
-```
-
-- The **native agent** owns polling, scheduling, notifications, actions, catch-up, and the missed list. It is a background-only app (`LSUIElement`); there is no menu bar or Dock icon.
-- The **Logseq plugin** is the only UI. It reads the agent's status over localhost HTTP and writes settings back.
-- The CLI path is resolved at startup: configured path → `~/.local/bin/logseq` → `/opt/homebrew/bin/logseq` → `/usr/local/bin/logseq` → `PATH`.
 
 ## Requirements
 
-- macOS 14 or later.
+- macOS 14 minimum deployment target. Only macOS 27.2.1 has been tested.
 - Logseq 2.x with a **DB graph** and the v2 `logseq` CLI.
 - Xcode Command Line Tools / Swift 5.9+ to build.
 - A code-signing identity for reliable macOS notifications:
   - An **Apple Development** identity if you have one (the build script uses the first one it finds), or
   - A local **self-signed** identity created by `macos/scripts/create-signing-cert.sh` (no Apple Developer account required), or
-  - Ad-hoc signing as a last resort. On macOS 26/27 ad-hoc builds may be denied notification permission.
+  - Ad-hoc signing as a last resort. On macOS 27, ad-hoc builds are denied notification permission; older versions may differ.
+
+### Compatibility
+
+The app and package declare macOS 14 as the minimum. Development and testing have been on macOS 27.2.1 only. macOS 14–26 are unverified: the code may compile there, but notifications, catch-up, and the Logseq CLI integration have not been run on those versions. A compile-only CI matrix on macOS 14 and 15 would catch API availability; notification behavior still needs a real machine.
+
+If you need an older version, build it there and run the smoke test: `make install`, send a test notification, schedule a reminder two minutes out, and let the machine sleep through one to check catch-up.
 
 ## Install
 
