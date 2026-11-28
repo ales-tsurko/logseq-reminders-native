@@ -1,4 +1,4 @@
-.PHONY: build install uninstall cert plugin
+.PHONY: build install uninstall cert plugin icon
 
 build:
 	bash macos/scripts/build-app.sh release
@@ -14,3 +14,6 @@ cert:
 
 plugin:
 	bash scripts/build-plugin.sh
+
+icon:
+	swift macos/scripts/make-icon.swift

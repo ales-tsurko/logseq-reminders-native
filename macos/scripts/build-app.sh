@@ -9,6 +9,11 @@ CONFIG="${1:-release}"
 
 cd "$ROOT"
 
+if [[ ! -f "$ROOT/Resources/AppIcon.icns" ]]; then
+  echo "==> Generating app icon..."
+  swift "$ROOT/scripts/make-icon.swift"
+fi
+
 echo "==> Building ${CONFIG}..."
 swift build -c "$CONFIG"
 
@@ -26,6 +31,7 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/LogseqRemindersAgent"
 cp "$ROOT/Resources/Info.plist" "$APP/Contents/Info.plist"
+cp "$ROOT/Resources/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
 printf 'APPL????' > "$APP/Contents/PkgInfo"
 
 echo "==> Signing..."

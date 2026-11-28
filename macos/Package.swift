@@ -12,6 +12,11 @@ let package = Package(
         .executableTarget(
             name: "LogseqRemindersAgent",
             path: "Sources/LogseqRemindersAgent"
+        ),
+        .testTarget(
+            name: "LogseqRemindersAgentTests",
+            dependencies: ["LogseqRemindersAgent"],
+            path: "Tests/LogseqRemindersAgentTests"
         )
     ]
 )

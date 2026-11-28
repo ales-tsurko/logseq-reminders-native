@@ -77,7 +77,9 @@ closed and the CLI cannot update the block, the action is queued and retried.
 Catch-up runs on launch, wake, every poll, and **Sync now**. It looks back 24
 hours by default. If more than three reminders were missed, the agent sends one
 summary plus the three most recent individual notifications, the dashboard lists
-the rest.
+the rest. A reminder that was scheduled counts as delivered once its due time
+passes, even if you dismiss or ignore the notification; catch-up only covers
+reminders the agent could not schedule before they were due.
 
 
 
@@ -130,8 +132,10 @@ catch-up window (24h), and pause state.
 
 ```bash
 cd macos && swift build
+cd macos && swift test
 make install
 make plugin
+make icon
 ```
 
 `plugin/index.js` is a generated bundle: it embeds `dashboard.html` and

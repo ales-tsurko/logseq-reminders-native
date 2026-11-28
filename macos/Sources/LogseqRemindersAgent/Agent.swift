@@ -20,6 +20,7 @@ final class Agent {
     private var lastError: String?
     private var lastPoll: Date?
     private var onboardingWindow: OnboardingWindowController?
+    private var didSeedScheduled = false
 
     init(logger: AgentLogger) {
         self.logger = logger
@@ -187,6 +188,12 @@ final class Agent {
 
             if cfg.paused {
                 self.notifications.removeAllPending()
+                self.stateStore.mutate { state in
+                    // Pending notifications are gone, so future reminders will
+                    // not be delivered. Keep records for reminders that were
+                    // already due; those were handed to macOS before pausing.
+                    state.scheduled = state.scheduled.filter { $0.value.due <= now }
+                }
                 self.setLastPoll(now)
                 self.setLastError(nil)
                 self.logger.log("Refresh (\(reason)) skipped: paused")
@@ -200,6 +207,11 @@ final class Agent {
                 return
             }
 
+            if !self.didSeedScheduled {
+                self.didSeedScheduled = true
+                self.seedScheduledState()
+            }
+
             do {
                 let candidates = try logseq.fetchCandidates(
                     allDayHour: cfg.allDayComponents.hour,
@@ -211,7 +223,16 @@ final class Agent {
                 let future = candidates.filter { $0.due > now.addingTimeInterval(3) && $0.due <= futureEnd }
                 let past = candidates.filter { $0.due <= now.addingTimeInterval(3) && $0.due >= catchUpStart }
 
-                self.notifications.schedule(candidates: future)
+                self.reconcileState(with: candidates)
+                self.notifications.schedule(candidates: future) { [weak self] scheduled, _ in
+                    guard let self else { return }
+                    let at = Date()
+                    self.stateStore.mutate { state in
+                        for candidate in scheduled {
+                            state.scheduled[candidate.key] = ScheduledRecord(due: candidate.due, scheduledAt: at)
+                        }
+                    }
+                }
                 self.setUpcoming(future)
                 self.setLastPoll(now)
                 self.setLastError(nil)
@@ -236,7 +257,7 @@ final class Agent {
             state.missed.removeAll { item in
                 guard let candidate = candidatesByKey[item.key],
                       item.due >= catchUpStart else { return true }
-                return candidate.due != item.due
+                return !candidate.due.isSameMinute(as: item.due)
             }
             for index in state.missed.indices {
                 guard let candidate = candidatesByKey[state.missed[index].key] else { continue }
@@ -250,40 +271,22 @@ final class Agent {
         guard !past.isEmpty else { return }
 
         let snapshot = stateStore.snapshot()
-        let existingKeys = Set(snapshot.missed.map(\.key))
-        var deliveredRecords: [String: NotifiedRecord] = [:]
-        var newMissed: [MissedReminder] = []
+        let evaluation = CatchUpPolicy.evaluate(
+            past: past,
+            notified: snapshot.notified,
+            scheduled: snapshot.scheduled,
+            existingMissedKeys: Set(snapshot.missed.map(\.key)),
+            delivered: delivered,
+            now: Date()
+        )
 
-        for candidate in past {
-            let key = candidate.key
-            if let record = snapshot.notified[key], record.due == nil || record.due == candidate.due {
-                continue
-            }
-
-            let notificationID = "lrn.reminder.\(candidate.uuid).\(candidate.type.rawValue)"
-            if delivered[notificationID] == candidate.dueISO8601 {
-                deliveredRecords[key] = NotifiedRecord(at: Date(), reason: "system-delivered", due: candidate.due)
-                continue
-            }
-
-            guard !existingKeys.contains(key) else { continue }
-            newMissed.append(MissedReminder(
-                key: key,
-                uuid: candidate.uuid,
-                title: candidate.title,
-                page: candidate.page,
-                type: candidate.type.rawValue,
-                due: candidate.due,
-                notifiedAt: nil
-            ))
-        }
-
-        if !deliveredRecords.isEmpty {
+        if !evaluation.recordedDeliveries.isEmpty {
             stateStore.mutate { state in
-                state.notified.merge(deliveredRecords) { _, new in new }
+                state.notified.merge(evaluation.recordedDeliveries) { _, new in new }
             }
         }
 
+        let newMissed = evaluation.newMissed
         guard !newMissed.isEmpty else { return }
 
         stateStore.mutate { state in
@@ -309,6 +312,20 @@ final class Agent {
         logger.log("Catch-up: \(newMissed.count) reminder(s) surfaced")
     }
 
+    private func reconcileState(with candidates: [ReminderCandidate]) {
+        let candidatesByKey = Dictionary(candidates.map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })
+        stateStore.mutate { state in
+            state.scheduled = state.scheduled.filter { key, record in
+                guard let candidate = candidatesByKey[key] else { return false }
+                return candidate.due.isSameMinute(as: record.due)
+            }
+            state.notified = state.notified.filter { key, record in
+                guard let candidate = candidatesByKey[key] else { return false }
+                return record.due.map({ $0.isSameMinute(as: candidate.due) }) ?? true
+            }
+        }
+    }
+
     private func fetchDelivered() -> [String: String] {
         let semaphore = DispatchSemaphore(value: 0)
         var result: [String: String] = [:]
@@ -320,6 +337,20 @@ final class Agent {
         return result
     }
 
+    private func seedScheduledState() {
+        let semaphore = DispatchSemaphore(value: 0)
+        notifications.pendingScheduledRecords { [weak self] records in
+            defer { semaphore.signal() }
+            guard let self else { return }
+            self.stateStore.mutate { state in
+                for (key, record) in records where state.scheduled[key] == nil {
+                    state.scheduled[key] = record
+                }
+            }
+        }
+        _ = semaphore.wait(timeout: .now() + 3)
+    }
+
     private func retryPendingActions(logseq: LogseqClient) {
         let pending = stateStore.snapshot().pendingActions
         guard !pending.isEmpty else { return }
@@ -329,6 +360,7 @@ final class Agent {
                 stateStore.mutate { state in
                     state.pendingActions.removeAll { $0.id == action.id }
                     state.missed.removeAll { $0.uuid == action.uuid }
+                    removeTracking(for: action.uuid, from: &state)
                 }
                 notifications.removeNotifications(uuid: action.uuid)
                 logger.log("Retried pending Done for \(action.uuid)")
@@ -357,6 +389,7 @@ final class Agent {
                 self.stateStore.mutate { state in
                     state.missed.removeAll { $0.uuid == uuid }
                     state.pendingActions.removeAll { $0.uuid == uuid && $0.action == "done" }
+                    self.removeTracking(for: uuid, from: &state)
                 }
                 self.notifications.removeNotifications(uuid: uuid)
                 self.workQueue.asyncAfter(deadline: .now() + 1.5) { [weak self] in
@@ -619,7 +652,13 @@ final class Agent {
 
     // MARK: - Helpers
 
-    private var version: String { "0.1.0" }
+    private func removeTracking(for uuid: String, from state: inout AgentState) {
+        let prefix = uuid + ":"
+        state.scheduled = state.scheduled.filter { !$0.key.hasPrefix(prefix) }
+        state.notified = state.notified.filter { !$0.key.hasPrefix(prefix) }
+    }
+
+    private var version: String { "0.1.1" }
 
     private func iso(_ date: Date?) -> String? {
         guard let date else { return nil }

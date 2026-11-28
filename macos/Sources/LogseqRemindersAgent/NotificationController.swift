@@ -46,8 +46,11 @@ final class NotificationController: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
-    func schedule(candidates: [ReminderCandidate]) {
-        let desiredIDs = Set(candidates.map { notificationID(for: $0) })
+    func schedule(
+        candidates: [ReminderCandidate],
+        completion: (([ReminderCandidate], [ReminderCandidate]) -> Void)? = nil
+    ) {
+        let desiredIDs = Set(candidates.map(\.notificationID))
 
         center.getPendingNotificationRequests { [weak self] pending in
             guard let self else { return }
@@ -58,6 +61,16 @@ final class NotificationController: NSObject, UNUserNotificationCenterDelegate {
                 self.center.removePendingNotificationRequests(withIdentifiers: stale)
             }
         }
+
+        guard !candidates.isEmpty else {
+            completion?([], [])
+            return
+        }
+
+        let group = DispatchGroup()
+        let lock = NSLock()
+        var scheduled: [ReminderCandidate] = []
+        var failed: [ReminderCandidate] = []
 
         for candidate in candidates {
             let content = UNMutableNotificationContent()
@@ -80,17 +93,30 @@ final class NotificationController: NSObject, UNUserNotificationCenterDelegate {
             components.timeZone = TimeZone.current
             let trigger = UNCalendarNotificationTrigger(dateMatching: components, repeats: false)
             let request = UNNotificationRequest(
-                identifier: notificationID(for: candidate),
+                identifier: candidate.notificationID,
                 content: content,
                 trigger: trigger
             )
+
+            group.enter()
             center.add(request) { [weak self] error in
+                lock.lock()
                 if let error {
+                    failed.append(candidate)
+                    lock.unlock()
                     self?.logger.log("Failed to schedule \(candidate.key): \(error.localizedDescription)")
+                } else {
+                    scheduled.append(candidate)
+                    lock.unlock()
                 }
+                group.leave()
             }
         }
-        logger.log("Scheduled \(candidates.count) notification(s)")
+
+        group.notify(queue: .global()) { [weak self] in
+            self?.logger.log("Scheduled \(scheduled.count) notification(s)")
+            completion?(scheduled, failed)
+        }
     }
 
     func sendTest() {
@@ -161,6 +187,21 @@ final class NotificationController: NSObject, UNUserNotificationCenterDelegate {
             for notification in notifications {
                 let due = notification.request.content.userInfo["due"] as? String ?? ""
                 out[notification.request.identifier] = due
+            }
+            completion(out)
+        }
+    }
+
+    func pendingScheduledRecords(completion: @escaping ([String: ScheduledRecord]) -> Void) {
+        center.getPendingNotificationRequests { requests in
+            let formatter = ISO8601DateFormatter()
+            var out: [String: ScheduledRecord] = [:]
+            for request in requests where request.identifier.hasPrefix("lrn.reminder.") {
+                let info = request.content.userInfo
+                guard let key = info["key"] as? String,
+                      let dueValue = info["due"] as? String,
+                      let due = formatter.date(from: dueValue) else { continue }
+                out[key] = ScheduledRecord(due: due, scheduledAt: Date())
             }
             completion(out)
         }
@@ -292,10 +333,6 @@ final class NotificationController: NSObject, UNUserNotificationCenterDelegate {
             }
             completion()
         }
-    }
-
-    private func notificationID(for candidate: ReminderCandidate) -> String {
-        "lrn.reminder.\(candidate.uuid).\(candidate.type.rawValue)"
     }
 
     private func bodyText(for candidate: ReminderCandidate) -> String {

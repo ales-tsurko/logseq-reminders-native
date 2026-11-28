@@ -139,8 +139,10 @@ final class LogseqClient {
                 let date = Date(timeIntervalSince1970: Double(ms) / 1000.0)
                 let comps = calendar.dateComponents([.year, .month, .day, .hour, .minute], from: date)
                 let isMidnight = (comps.hour ?? 0) == 0 && (comps.minute ?? 0) == 0
-                var due = date
-                if isMidnight, let adjusted = calendar.date(bySettingHour: allDayHour, minute: allDayMinute, second: 0, of: date) {
+                // Logseq stores milliseconds, but notifications fire on the
+                // minute. Normalize so stored and fetched due dates match.
+                var due = calendar.date(from: comps) ?? date
+                if isMidnight, let adjusted = calendar.date(bySettingHour: allDayHour, minute: allDayMinute, second: 0, of: due) {
                     due = adjusted
                 }
                 results.append(ReminderCandidate(

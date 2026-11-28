@@ -22,6 +22,7 @@ struct ReminderCandidate: Sendable, Identifiable, Equatable {
 
     var key: String { "\(uuid):\(type.rawValue)" }
     var id: String { key }
+    var notificationID: String { "lrn.reminder.\(uuid).\(type.rawValue)" }
 
     var dueISO8601: String {
         ISO8601DateFormatter().string(from: due)
@@ -63,17 +64,48 @@ struct PendingAction: Codable, Sendable, Identifiable, Equatable {
     var id: String { "\(uuid)-\(action)" }
 }
 
+extension Date {
+    func isSameMinute(as other: Date) -> Bool {
+        Int(timeIntervalSince1970 / 60) == Int(other.timeIntervalSince1970 / 60)
+    }
+}
+
 struct NotifiedRecord: Codable, Sendable {
     var at: Date
     var reason: String
     var due: Date?
 }
 
+struct ScheduledRecord: Codable, Sendable {
+    var due: Date
+    var scheduledAt: Date
+}
+
 struct AgentState: Codable, Sendable {
     var notified: [String: NotifiedRecord] = [:]
+    var scheduled: [String: ScheduledRecord] = [:]
     var missed: [MissedReminder] = []
     var pendingActions: [PendingAction] = []
     var lastPoll: Date?
+
+    init() {}
+
+    private enum CodingKeys: String, CodingKey {
+        case notified
+        case scheduled
+        case missed
+        case pendingActions
+        case lastPoll
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        notified = try container.decodeIfPresent([String: NotifiedRecord].self, forKey: .notified) ?? [:]
+        scheduled = try container.decodeIfPresent([String: ScheduledRecord].self, forKey: .scheduled) ?? [:]
+        missed = try container.decodeIfPresent([MissedReminder].self, forKey: .missed) ?? []
+        pendingActions = try container.decodeIfPresent([PendingAction].self, forKey: .pendingActions) ?? []
+        lastPoll = try container.decodeIfPresent(Date.self, forKey: .lastPoll)
+    }
 }
 
 struct HTTPResponse {
