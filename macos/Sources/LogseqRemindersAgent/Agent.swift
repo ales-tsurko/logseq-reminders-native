@@ -79,9 +79,6 @@ final class Agent {
 
         startTimer()
         observeWake()
-        workQueue.asyncAfter(deadline: .now() + 1.5) { [weak self] in
-            self?.refresh(reason: "startup")
-        }
         logger.log("Agent started (graph: \(cfg.graph), CLI: \(cli), port: \(cfg.apiPort))")
     }
 
@@ -100,7 +97,8 @@ final class Agent {
     // MARK: - Notification permission onboarding
 
     func showOnboarding(denied: Bool = false) {
-        DispatchQueue.main.async {
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
             if self.onboardingWindow == nil {
                 self.onboardingWindow = OnboardingWindowController(
                     onEnable: { [weak self] in
@@ -213,7 +211,7 @@ final class Agent {
                 let future = candidates.filter { $0.due > now.addingTimeInterval(3) && $0.due <= futureEnd }
                 let past = candidates.filter { $0.due <= now.addingTimeInterval(3) && $0.due >= catchUpStart }
 
-                self.notifications.schedule(candidates: future, horizonDays: cfg.clampedHorizonDays)
+                self.notifications.schedule(candidates: future)
                 self.setUpcoming(future)
                 self.setLastPoll(now)
                 self.setLastError(nil)
@@ -231,33 +229,30 @@ final class Agent {
 
     private func processCatchUp(past: [ReminderCandidate], candidates: [ReminderCandidate], now: Date, cfg: AgentConfig) {
         let delivered = fetchDelivered()
-        let currentKeys = Set(candidates.map(\.key))
+        let candidatesByKey = Dictionary(candidates.map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })
         let catchUpStart = now.addingTimeInterval(-Double(cfg.clampedCatchUpHours) * 3_600)
 
         stateStore.mutate { state in
             state.missed.removeAll { item in
-                guard currentKeys.contains(item.key) else { return true }
-                guard item.due >= catchUpStart else { return true }
-                if let candidate = candidates.first(where: { $0.key == item.key }), candidate.due != item.due {
-                    return true
-                }
-                return false
+                guard let candidate = candidatesByKey[item.key],
+                      item.due >= catchUpStart else { return true }
+                return candidate.due != item.due
             }
             for index in state.missed.indices {
-                if let candidate = candidates.first(where: { $0.key == state.missed[index].key }) {
-                    state.missed[index].title = candidate.title
-                    state.missed[index].page = candidate.page
-                    state.missed[index].due = candidate.due
-                    state.missed[index].type = candidate.type.rawValue
-                }
+                guard let candidate = candidatesByKey[state.missed[index].key] else { continue }
+                state.missed[index].title = candidate.title
+                state.missed[index].page = candidate.page
+                state.missed[index].due = candidate.due
+                state.missed[index].type = candidate.type.rawValue
             }
         }
 
         guard !past.isEmpty else { return }
 
-        var newMissed: [MissedReminder] = []
-        let existingKeys = Set(stateStore.snapshot().missed.map(\.key))
         let snapshot = stateStore.snapshot()
+        let existingKeys = Set(snapshot.missed.map(\.key))
+        var deliveredRecords: [String: NotifiedRecord] = [:]
+        var newMissed: [MissedReminder] = []
 
         for candidate in past {
             let key = candidate.key
@@ -266,18 +261,13 @@ final class Agent {
             }
 
             let notificationID = "lrn.reminder.\(candidate.uuid).\(candidate.type.rawValue)"
-            if let deliveredDue = delivered[notificationID], deliveredDue == candidate.dueISO8601 {
-                stateStore.mutate { state in
-                    state.notified[key] = NotifiedRecord(at: Date(), reason: "system-delivered", due: candidate.due)
-                }
+            if delivered[notificationID] == candidate.dueISO8601 {
+                deliveredRecords[key] = NotifiedRecord(at: Date(), reason: "system-delivered", due: candidate.due)
                 continue
             }
 
-            if existingKeys.contains(key) {
-                continue
-            }
-
-            let missed = MissedReminder(
+            guard !existingKeys.contains(key) else { continue }
+            newMissed.append(MissedReminder(
                 key: key,
                 uuid: candidate.uuid,
                 title: candidate.title,
@@ -285,16 +275,21 @@ final class Agent {
                 type: candidate.type.rawValue,
                 due: candidate.due,
                 notifiedAt: nil
-            )
-            newMissed.append(missed)
+            ))
+        }
+
+        if !deliveredRecords.isEmpty {
             stateStore.mutate { state in
-                if !state.missed.contains(where: { $0.key == key }) {
-                    state.missed.append(missed)
-                }
+                state.notified.merge(deliveredRecords) { _, new in new }
             }
         }
 
         guard !newMissed.isEmpty else { return }
+
+        stateStore.mutate { state in
+            let existing = Set(state.missed.map(\.key))
+            state.missed.append(contentsOf: newMissed.filter { !existing.contains($0.key) })
+        }
 
         let semaphore = DispatchSemaphore(value: 0)
         notifications.sendCatchUp(newMissed) {
@@ -302,11 +297,12 @@ final class Agent {
         }
         _ = semaphore.wait(timeout: .now() + 8)
 
+        let surfacedAt = Date()
         stateStore.mutate { state in
             for item in newMissed {
-                state.notified[item.key] = NotifiedRecord(at: Date(), reason: "catch-up", due: item.due)
+                state.notified[item.key] = NotifiedRecord(at: surfacedAt, reason: "catch-up", due: item.due)
                 if let index = state.missed.firstIndex(where: { $0.key == item.key }) {
-                    state.missed[index].notifiedAt = Date()
+                    state.missed[index].notifiedAt = surfacedAt
                 }
             }
         }
@@ -380,14 +376,6 @@ final class Agent {
             }
         }
         logger.log("Queued pending Done for \(uuid)")
-    }
-
-    func reloadConfigFromDisk() {
-        let cfg = AgentConfig.load()
-        setConfig(cfg)
-        logseq = LogseqClient(graph: cfg.graph, cliPath: cfg.logseqCliPath, logger: logger)
-        startTimer()
-        refresh(reason: "config-reload")
     }
 
     // MARK: - HTTP
@@ -533,7 +521,6 @@ final class Agent {
             "graph": cfg.graph,
             "paused": cfg.paused,
             "notificationPermission": permission,
-            "notificationPermissionDetail": permission,
             "lastPoll": iso(lastPoll) as Any? ?? NSNull(),
             "lastError": lastError as Any? ?? NSNull(),
             "config": configDictionary(),
@@ -582,14 +569,15 @@ final class Agent {
     }
 
     private func missedDictionaries(_ missed: [MissedReminder]) -> [[String: Any]] {
-        missed
+        let formatter = DateFormatter()
+        formatter.dateStyle = .medium
+        formatter.timeStyle = .short
+
+        return missed
             .sorted { $0.due > $1.due }
             .prefix(100)
             .map { item in
-                let formatter = DateFormatter()
-                formatter.dateStyle = .medium
-                formatter.timeStyle = .short
-                return [
+                [
                     "key": item.key,
                     "uuid": item.uuid,
                     "title": item.title,

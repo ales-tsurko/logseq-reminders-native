@@ -46,11 +46,8 @@ final class NotificationController: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
-    func schedule(candidates: [ReminderCandidate], horizonDays: Int) {
-        let now = Date()
-        let horizon = now.addingTimeInterval(Double(max(1, horizonDays)) * 86_400)
-        let desired = candidates.filter { $0.due > now.addingTimeInterval(3) && $0.due <= horizon }
-        let desiredIDs = Set(desired.map { notificationID(for: $0) })
+    func schedule(candidates: [ReminderCandidate]) {
+        let desiredIDs = Set(candidates.map { notificationID(for: $0) })
 
         center.getPendingNotificationRequests { [weak self] pending in
             guard let self else { return }
@@ -62,7 +59,7 @@ final class NotificationController: NSObject, UNUserNotificationCenterDelegate {
             }
         }
 
-        for candidate in desired {
+        for candidate in candidates {
             let content = UNMutableNotificationContent()
             content.title = candidate.title
             content.subtitle = "\(candidate.type.label) • \(candidate.page)"
@@ -93,7 +90,7 @@ final class NotificationController: NSObject, UNUserNotificationCenterDelegate {
                 }
             }
         }
-        logger.log("Scheduled \(desired.count) notification(s) in the next \(horizonDays) day(s)")
+        logger.log("Scheduled \(candidates.count) notification(s)")
     }
 
     func sendTest() {

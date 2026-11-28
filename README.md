@@ -1,6 +1,6 @@
 # Logseq Reminders
 
-Native macOS reminders for Logseq DB graphs. A small background agent watches `scheduled` and `deadline` blocks and posts real macOS notifications with **Mark Done** and **Open in Logseq** actions. A thin Logseq plugin is the dashboard: status, upcoming/missed lists, settings, and a test button.
+Native macOS reminders for Logseq DB graphs. A background agent watches `scheduled` and `deadline` blocks and posts macOS notifications with **Mark Done** and **Open in Logseq** actions. A Logseq plugin is the dashboard: status, upcoming and missed lists, settings, and a test button.
 
 > **Status:** v0.1.0, macOS 14+, Logseq 2.x DB graphs, one graph at a time.
 > This is a local-first personal tool. It is not affiliated with Logseq.
@@ -10,9 +10,9 @@ Native macOS reminders for Logseq DB graphs. A small background agent watches `s
 - **Exact-time notifications** for `scheduled` and `deadline`, one notification per date. No 15/5/0 pre-alert chain.
 - **Mark Done** right in the notification. The block's status is written back to Logseq, including plain non-task blocks.
 - **Open in Logseq** from the notification or the dashboard.
-- **Catch-up after sleep or a break**: on launch/wake the agent checks the last 24 hours, shows up to three recent missed reminders, and groups the rest into a summary. The full missed list lives in the plugin.
+- **Catch-up after sleep or a break**: on launch or wake, the agent checks the last 24 hours, shows up to three recent misses, and groups the rest into a summary. The full missed list lives in the plugin.
 - **Recurring blocks** keep working: marking Done lets Logseq advance the next occurrence, then the agent refreshes.
-- **Survives restarts**: notifications are scheduled with macOS `UNCalendarNotificationTrigger`, so they fire even when the agent is not running. The agent catches up on launch.
+- **Survives restarts**: notifications use macOS `UNCalendarNotificationTrigger`, so they fire even when the agent is not running. The agent catches up on launch.
 - **Works while Logseq is closed**: the agent talks to the `logseq` CLI, not the UI.
 
 ## Architecture
@@ -58,7 +58,7 @@ The installer puts the app in `/Applications/Logseq Reminders.app` when writable
 On first launch:
 
 1. Allow notifications when macOS asks.
-2. Open the plugin dashboard (bell icon in the toolbar, command palette → **Reminders: Open dashboard**, or `/reminders`).
+2. Open the plugin dashboard: toolbar icon, command palette → **Reminders: Open dashboard** (⌘⇧R), or `/reminders`.
 3. Check the graph name and settings. The agent auto-detects the most recently updated graph; you can change it in the dashboard.
 
 If macOS does not ask and the dashboard says `Notifications: denied`, open **System Settings → Notifications → Logseq Reminders** and enable banners.
@@ -132,12 +132,9 @@ Plugin settings: the **Background agent URL** field in Logseq's plugin settings 
 
 ## Theme
 
-The dashboard follows Logseq's **light/dark mode** through the official plugin API:
+The dashboard follows Logseq's light/dark mode through `logseq.App.getUserConfigs()` (`preferredThemeMode`) and `logseq.App.onThemeModeChanged(...)`. Its palette is based on iA Writer: near-black paper, dulled ink, quiet chrome, and muted teal/amber only where a status needs it.
 
-- `logseq.App.getUserConfigs()` → `preferredThemeMode`
-- `logseq.App.onThemeModeChanged(...)`
-
-The palettes are based on the **iA Writer** theme: near-black paper, dulled ink, quiet chrome, and the theme's muted teal/amber only where a status needs it. The plugin does **not** read the host theme's CSS variables; a plugin iframe cannot access them reliably. If you switch to a different custom theme with a different color system, the dashboard keeps this neutral light/dark palette instead of trying to mimic it. That is deliberate: no scraping or injected CSS hacks.
+The plugin does not read the host theme's CSS variables. A plugin iframe cannot access them reliably. A custom theme with a different color system gets this neutral light/dark palette instead of an exact match. That is deliberate: no scraping or injected CSS.
 
 ## Troubleshooting
 
@@ -171,9 +168,9 @@ Reload the plugin from Logseq settings, or restart Logseq. The plugin entry is g
 - No tag/page filter. Every dated non-done block is eligible.
 - No snooze action.
 - No menu bar UI. The Logseq plugin is the dashboard.
-- The local HTTP API is bound to `127.0.0.1` and has no authentication. It is designed for a single-user Mac; any local process could call it. Do not expose the port.
+- The local API has no authentication. It is loopback-only and meant for a single-user Mac; any local process can call it. Do not expose the port.
 - Notifications require a stable code signature on current macOS. Ad-hoc signing may be denied.
-- The agent polls on an interval; a reminder created less than one poll interval before its due time may be picked up by the next pass/catch-up rather than at the exact second.
+- A reminder created less than one poll interval before its due time may be caught by the next pass rather than at the exact second.
 - Catch-up is capped at 24 hours by default and groups overflow into a summary.
 
 ## Development
@@ -213,8 +210,8 @@ scripts/build-plugin.sh
 
 - The agent binds its HTTP API to `127.0.0.1` only.
 - It reads and writes only the configured Logseq graph through the `logseq` CLI.
-- It does not send graph data anywhere. The only network access is the optional code-signing/build tooling and any GitHub update check you add yourself.
-- The app is not sandboxed; it needs to launch the CLI and read/write local config.
+- It sends no graph data anywhere. The app makes no network requests.
+- The app is not sandboxed; it needs to launch the CLI and read and write local config.
 
 ## License
 

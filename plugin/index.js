@@ -243,13 +243,17 @@ function bind() {
   });
 }
 
+function resolvedThemeMode(preferred, systemDark) {
+  if (preferred === "light") return "light";
+  if (preferred === "dark") return "dark";
+  return systemDark ? "dark" : "light";
+}
+
 async function applyTheme() {
   try {
     const configs = await logseq.App.getUserConfigs();
-    const preferred = configs?.preferredThemeMode;
     const systemDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
-    const mode = preferred === "light" ? "light" : preferred === "dark" ? "dark" : (systemDark ? "dark" : "light");
-    document.documentElement.dataset.lrnTheme = mode;
+    document.documentElement.dataset.lrnTheme = resolvedThemeMode(configs?.preferredThemeMode, systemDark);
   } catch (_) {
     document.documentElement.dataset.lrnTheme = "dark";
   }

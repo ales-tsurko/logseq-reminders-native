@@ -76,45 +76,6 @@ struct AgentState: Codable, Sendable {
     var lastPoll: Date?
 }
 
-struct AgentStatusPayload: Codable, Sendable {
-    struct ConfigView: Codable, Sendable {
-        let graph: String
-        let allDayTime: String
-        let pollIntervalSeconds: Int
-        let catchUpHours: Int
-        let scheduleHorizonDays: Int
-        let paused: Bool
-        let apiPort: Int
-        let logseqCliPath: String
-    }
-
-    struct ReminderView: Codable, Sendable {
-        let key: String
-        let uuid: String
-        let title: String
-        let page: String
-        let type: String
-        let due: String
-        let dueLocal: String
-        let isAllDay: Bool
-        let missed: Bool
-    }
-
-    let ok: Bool
-    let version: String
-    let graph: String
-    let paused: Bool
-    let notificationPermission: String
-    let notificationPermissionDetail: String
-    let lastPoll: String?
-    let lastError: String?
-    let config: ConfigView
-    let upcoming: [ReminderView]
-    let missed: [ReminderView]
-    let pendingActions: [PendingAction]
-    let logPath: String
-}
-
 struct HTTPResponse {
     var status: Int = 200
     var headers: [String: String] = [:]

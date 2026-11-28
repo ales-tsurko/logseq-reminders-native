@@ -66,7 +66,8 @@ final class LogseqClient {
                 for match in matches where match.numberOfRanges >= 3 {
                     let name = ns.substring(with: match.range(at: 1))
                     let updated = Int64(ns.substring(with: match.range(at: 2))) ?? 0
-                    if best == nil || updated > best!.1 { best = (name, updated) }
+                    if let current = best, updated <= current.1 { continue }
+                    best = (name, updated)
                 }
                 if let best { return best.0 }
             }
@@ -126,14 +127,13 @@ final class LogseqClient {
                 continue
             }
 
-            let hasScheduled = entry.scheduled != nil
-            let hasDeadline = entry.deadline != nil
-            let sameTime = hasScheduled && hasDeadline && entry.scheduled == entry.deadline
-
             var dates: [(ReminderType, Int64)] = []
-            if let s = entry.scheduled { dates.append((.scheduled, s)) }
-            if let d = entry.deadline { dates.append((.deadline, d)) }
-            if sameTime { dates = [(.deadline, entry.deadline!)] }
+            if let scheduled = entry.scheduled, let deadline = entry.deadline, scheduled == deadline {
+                dates = [(.deadline, deadline)]
+            } else {
+                if let scheduled = entry.scheduled { dates.append((.scheduled, scheduled)) }
+                if let deadline = entry.deadline { dates.append((.deadline, deadline)) }
+            }
 
             for (type, ms) in dates {
                 let date = Date(timeIntervalSince1970: Double(ms) / 1000.0)
