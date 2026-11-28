@@ -1,0 +1,14 @@
+{
+  "name": "logseq-reminders-native",
+  "version": "0.1.0",
+  "description": "Native macOS reminders for Logseq scheduled and deadline blocks.",
+  "main": "index.js",
+  "author": "Logseq Reminders contributors",
+  "license": "MIT",
+  "logseq": {
+    "id": "logseq-reminders-native",
+    "title": "Logseq Reminders",
+    "icon": "./icon.svg",
+    "description": "Native macOS reminders for scheduled and deadline blocks."
+  }
+}

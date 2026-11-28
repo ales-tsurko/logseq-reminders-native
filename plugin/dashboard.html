@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Logseq Reminders</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="lrn-root" class="lrn-hidden">
+    <div class="lrn-backdrop" data-lrn-close></div>
+    <section class="lrn-panel" role="dialog" aria-modal="true" aria-labelledby="lrn-title">
+      <header class="lrn-header">
+        <div>
+          <h1 id="lrn-title">Logseq Reminders</h1>
+          <p id="lrn-subtitle">Connecting to the background agent…</p>
+        </div>
+        <button class="lrn-icon-button" data-lrn-close aria-label="Close">×</button>
+      </header>
+
+      <div id="lrn-status" class="lrn-status"></div>
+
+      <div class="lrn-columns">
+        <section class="lrn-column">
+          <h2>Upcoming <span id="lrn-upcoming-count" class="lrn-count"></span></h2>
+          <div id="lrn-upcoming" class="lrn-list"></div>
+        </section>
+        <section class="lrn-column">
+          <h2>Missed <span id="lrn-missed-count" class="lrn-count"></span></h2>
+          <div id="lrn-missed" class="lrn-list"></div>
+        </section>
+      </div>
+
+      <details class="lrn-settings">
+        <summary>Settings</summary>
+        <form id="lrn-settings-form">
+          <div class="lrn-fields">
+            <label>Graph
+              <input name="graph" type="text" autocomplete="off" spellcheck="false">
+            </label>
+            <label>All-day time
+              <input name="allDayTime" type="time">
+            </label>
+            <label>Poll interval (seconds)
+              <input name="pollIntervalSeconds" type="number" min="15" max="600">
+            </label>
+            <label>Catch-up window (hours)
+              <input name="catchUpHours" type="number" min="1" max="72">
+            </label>
+          </div>
+          <label class="lrn-check">
+            <input name="paused" type="checkbox">
+            Pause reminders
+          </label>
+          <div class="lrn-actions">
+            <button type="submit" class="lrn-primary">Save</button>
+            <button type="button" id="lrn-sync">Sync now</button>
+            <button type="button" id="lrn-test">Test notification</button>
+            <button type="button" id="lrn-permission">Notification settings</button>
+          </div>
+          <p class="lrn-hint" id="lrn-hint"></p>
+        </form>
+      </details>
+
+      <footer class="lrn-footer">
+        <span id="lrn-backend"></span>
+        <span id="lrn-logpath"></span>
+      </footer>
+    </section>
+  </div>
+  <script src="index.js"></script>
+</body>
+</html>

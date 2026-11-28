@@ -1,0 +1,12 @@
+{
+  "id": "logseq-reminders-native",
+  "title": "Logseq Reminders",
+  "description": "Native macOS reminders for scheduled and deadline blocks, with Mark Done and Open in Logseq actions.",
+  "author": "Logseq Reminders contributors",
+  "repo": "",
+  "icon": "./icon.svg",
+  "theme": false,
+  "effect": false,
+  "web": false,
+  "sponsors": []
+}
